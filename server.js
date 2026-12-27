@@ -6,10 +6,14 @@ const db = require('./db');
 const { sendBirthdayEmailIfAny, MONTH_NAMES } = require('./mailer');
 const { ensureLeaderSchema } = require('./db-init');
 
+const upgrade = require('./upgrade');
 const app = express();
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(upgrade.auth);
+app.use(['/checkin'], upgrade.autoConvert);
+upgrade.routes(app);
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- Leaders ----------
@@ -592,6 +596,7 @@ app.get('/birthdays/send-today', async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 ensureLeaderSchema()
+  .then(upgrade.ensureSchema)
   .catch((err) => console.error('Leader schema check failed (run migrations/001_add_leaders.sql):', err.message))
   .then(() => app.listen(PORT, () => {
   console.log('Church attendance server running on port ' + PORT);
