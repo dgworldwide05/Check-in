@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Monthly Attendance Report</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<div class="row" style="margin-bottom:1rem">
+  <input type="month" id="month" onchange="loadReport()" />
+  <button class="btn" onclick="exportCSV()">Export CSV</button>
+  <button class="btn primary" onclick="loadReport()">Refresh</button>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="lbl">Services held</div><div class="val" id="s-days">0</div></div>
+  <div class="stat"><div class="lbl">People who came</div><div class="val" id="s-came">0</div></div>
+  <div class="stat green"><div class="lbl">Came every service</div><div class="val" id="s-every">0</div></div>
+  <div class="stat blue"><div class="lbl">Consistent</div><div class="val" id="s-consistent">0</div></div>
+  <div class="stat amber"><div class="lbl">Occasional</div><div class="val" id="s-occasional">0</div></div>
+  <div class="stat red"><div class="lbl">Members who didn't come</div><div class="val" id="s-none">0</div></div>
+</div>
+
+<div class="card">
+  <div class="card-top"><h2>By leader</h2></div>
+  <div class="scroll"><table>
+    <thead>
+      <tr>
+        <th>Leader</th>
+        <th>Members</th>
+        <th>Came this month</th>
+        <th>Every service</th>
+        <th>Consistent</th>
+        <th>Occasional</th>
+        <th>Didn't come</th>
+        <th>Came (%)</th>
+      </tr>
+    </thead>
+    <tbody id="leader-body"><tr><td colspan="8" class="empty">Loading...</td></tr></tbody>
+  </table></div>
+</div>
+
+<div class="card">
+  <div class="card-top"><h2>Everyone</h2></div>
+  <p class="note" id="note"></p>
+  <div class="filters">
+    <input class="search" type="text" id="search" placeholder="Search by name, phone or leader..." oninput="render()" />
+    <select class="f" id="f-status" onchange="render()">
+      <option value="">All statuses</option>
+      <option value="every">Came every service</option>
+      <option value="consistent">Consistent</option>
+      <option value="occasional">Occasional</option>
+      <option value="none">Didn't come</option>
+    </select>
+    <select class="f" id="f-leader" onchange="render()"><option value="">All leaders</option></select>
+    <select class="f" id="f-type" onchange="render()">
+      <option value="">Members &amp; visitors</option>
+      <option value="member">Members only</option>
+      <option value="visitor">Visitors only</option>
+    </select>
+  </div>
+  <div class="scroll"><table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Name</th>
+        <th>Phone</th>
+        <th>Leader</th>
+        <th>Came</th>
+        <th></th>
+        <th>Status</th>
+        <th>Dates attended</th>
+      </tr>
+    </thead>
+    <tbody id="body"><tr><td colspan="8" class="empty">Loading...</td></tr></tbody>
+  </table></div>
+</div>
+
+<script src="common.js"></script>
+<script>
+  const STATUS_LABEL = { every: 'Every service', consistent: 'Consistent', occasional: 'Occasional', none: "Didn't come" };
+  const LONG_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  let report = null;
+
+  const now = new Date();
+  document.getElementById('month').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+  function monthTitle(ym) {
+    const [y, m] = ym.split('-').map(Number);
+    return `${LONG_MONTHS[m - 1]} ${y}`;
+  }
+  function dayLabel(d) {
+    return String(parseInt(d.slice(8), 10));
+  }
+  function datesLabel(dates) {
+    return dates.length ? dates.map(dayLabel).join(', ') : '—';
+  }
+
+  async function loadReport() {
+    const month = document.getElementById('month').value;
+    if (!month) return;
+    try {
+      const res = await fetch('/reports/monthly?month=' + encodeURIComponent(month));
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message);
+      if (month !== document.getElementById('month').value) return; // a newer month was picked meanwhile
+      report = data;
+      fillLeaderFilter();
+      renderStats();
+      renderLeaders();
+      render();
+    } catch (e) {
+      document.getElementById('body').innerHTML = `<tr><td colspan="8" class="empty">Could not load the report. Please try again.</td></tr>`;
+    }
+  }
+
+  function fillLeaderFilter() {
+    const sel = document.getElementById('f-leader');
+    const cur = sel.value;
+    const names = [...new Set(report.people.map(p => p.leader).filter(Boolean))].sort();
+    sel.innerHTML = '';
+    const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+    add('', 'All leaders');
+    names.forEach(n => add(n, n));
+    add('__none__', 'No leader');
+    sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+  }
+
+  function renderStats() {
+    const p = report.people;
+    const count = s => p.filter(x => x.status === s).length;
+    document.getElementById('s-days').textContent = report.serviceCount;
+    document.getElementById('s-came').textContent = p.filter(x => x.attended > 0).length;
+    document.getElementById('s-every').textContent = count('every');
+    document.getElementById('s-consistent').textContent = count('consistent');
+    document.getElementById('s-occasional').textContent = count('occasional');
+    document.getElementById('s-none').textContent = p.filter(x => x.status === 'none' && x.type === 'member').length;
+    document.getElementById('sub').textContent = `${monthTitle(report.month)} · ${report.serviceCount} service${report.serviceCount === 1 ? '' : 's'} held`;
+    const pct = Math.round(report.threshold * 100);
+    document.getElementById('note').textContent =
+      `Counts services held this month that each person was expected to attend. "Every service" = came to all of them. ` +
+      `"Consistent" = ${pct}% or more. "Occasional" = came at least once but under ${pct}%. "Didn't come" = an active member who missed them all. Optional events are not counted.`;
+  }
+
+  function renderLeaders() {
+    const groups = new Map();
+    report.people.filter(p => p.type === 'member').forEach(p => {
+      const k = p.leader || 'No leader';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(p);
+    });
+    const rows = [...groups.entries()].map(([leader, list]) => {
+      const c = s => list.filter(x => x.status === s).length;
+      const came = list.filter(x => x.attended > 0).length;
+      return { leader, total: list.length, came, every: c('every'), consistent: c('consistent'), occasional: c('occasional'), none: c('none') };
+    }).sort((a, b) => (a.leader === 'No leader') - (b.leader === 'No leader') || b.came / (b.total || 1) - a.came / (a.total || 1));
+    const tbody = document.getElementById('leader-body');
+    if (rows.length === 0) { tbody.innerHTML = `<tr><td colspan="8" class="empty">No members to show</td></tr>`; return; }
+    tbody.innerHTML = rows.map(r => {
+      const pct = r.total ? Math.round(r.came / r.total * 100) : 0;
+      return `<tr>
+        <td><strong>${esc(r.leader)}</strong></td>
+        <td>${r.total}</td>
+        <td>${r.came}</td>
+        <td>${r.every}</td>
+        <td>${r.consistent}</td>
+        <td>${r.occasional}</td>
+        <td>${r.none}</td>
+        <td>${pct}%</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function filtered() {
+    const q = document.getElementById('search').value.toLowerCase();
+    const st = document.getElementById('f-status').value;
+    const ld = document.getElementById('f-leader').value;
+    const ty = document.getElementById('f-type').value;
+    return report.people.filter(p =>
+      (!st || p.status === st) &&
+      (!ty || p.type === ty) &&
+      (!ld || (ld === '__none__' ? !p.leader : p.leader === ld)) &&
+      (!q || (p.name || '').toLowerCase().includes(q) || (p.phone || '').includes(q) || (p.leader || '').toLowerCase().includes(q))
+    );
+  }
+
+  function render() {
+    if (!report) return;
+    const list = filtered();
+    const tbody = document.getElementById('body');
+    if (list.length === 0) { tbody.innerHTML = `<tr><td colspan="8" class="empty">No one matches</td></tr>`; return; }
+    tbody.innerHTML = list.map((p, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td><strong>${esc(p.name)}</strong></td>
+        <td>${esc(p.phone) || '—'}</td>
+        <td>${esc(p.leader) || '—'}</td>
+        <td>${p.attended} of ${p.expected}</td>
+        <td><div class="bar"><div style="width:${Math.round(p.rate * 100)}%"></div></div></td>
+        <td><span class="badge ${p.status}">${STATUS_LABEL[p.status]}</span></td>
+        <td class="time">${datesLabel(p.dates)}</td>
+      </tr>`).join('');
+  }
+
+  function exportCSV() {
+    if (!report) return;
+    downloadCSV('monthly_attendance_' + report.month + '.csv', [['Name', 'Phone', 'Leader', 'Type', 'Expected attended', 'Expected services', 'Percent', 'Status', 'Dates attended'],
+      ...filtered().map((p) => [p.name, p.phone, p.leader, p.type, p.attended, p.expected, Math.round(p.rate * 100) + '%', STATUS_LABEL[p.status], p.dates.map(dayLabel).join(' ')])]);
+  }
+
+  page('Monthly Attendance Report', ['admin', 'leader']).then(loadReport);
+</script>
+</body>
+</html>

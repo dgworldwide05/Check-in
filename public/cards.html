@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ID cards</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<style>
+  #cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+  .idc{background:white;border:1px solid #ddd;border-top:8px solid #5C1B32;border-radius:12px;padding:14px;text-align:center;break-inside:avoid}
+  .idc img.q{width:150px;height:150px}
+</style>
+<div class="row noprint" style="margin-bottom:1rem"><input id="search" placeholder="Filter by name..." oninput="render()"><button class="btn primary" onclick="print()">Print cards</button></div>
+<div id="cards"></div>
+<script src="common.js"></script>
+<script>
+  let list = [];
+  function render() {
+    const q = $('search').value.toLowerCase();
+    $('cards').innerHTML = list.filter((p) => p.name.toLowerCase().includes(q)).map((p) => `<div class="idc"><img src="logo.png" style="height:36px" alt=""><p style="margin:8px 0 2px;font-weight:bold">${esc(p.name)}</p>
+      <p class="sub">${esc(p.type === 'member' ? p.memberId : p.visitorId)}</p><img class="q" src="/qr/${esc(p.code)}.png" alt="QR"></div>`).join('') || '<p class="empty">Nobody to show</p>';
+  }
+  (async () => {
+    await page('Member ID cards', ['admin']);
+    const one = new URLSearchParams(location.search).get('id');
+    if (one) { const d = await api('/api/people/' + encodeURIComponent(one)); list = [{ ...d.person, code: d.code }]; }
+    else list = (await api('/api/cards'));
+    render();
+  })();
+</script>
+</body>
+</html>

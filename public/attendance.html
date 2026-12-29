@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Attendance Dashboard</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<div class="row" style="margin-bottom:1rem">
+  <input type="date" id="date" onchange="changed()"/>
+  <button class="btn" id="today-btn" onclick="goToday()" style="display:none">Today</button>
+  <select id="service" onchange="load()"></select>
+  <button class="btn" onclick="exportCSV()">Export CSV</button>
+  <button class="btn primary staff" onclick="openCheckin()">+ Check someone in</button>
+  <button class="btn primary admin" onclick="openAdd()">+ Add member</button>
+  <button class="btn" onclick="load()">Refresh</button>
+</div>
+<div id="bday" style="display:none;background:linear-gradient(90deg,#5C1B32,#7a2543);color:#fff;border-radius:12px;padding:12px 18px;margin-bottom:1.2rem;font-size:13px"></div>
+<div class="stats">
+  <div class="stat"><div class="lbl">Total check-ins</div><div class="val" id="s-total">0</div></div>
+  <div class="stat green"><div class="lbl">Members present</div><div class="val" id="s-members">0</div></div>
+  <div class="stat blue"><div class="lbl">Visitors present</div><div class="val" id="s-visitors">0</div></div>
+</div>
+<div class="stats" id="more"></div>
+<div id="layout">
+  <div class="card">
+    <div class="card-top"><h2 id="table-title">Today's attendance</h2><div class="live" id="live"><div class="dot"></div> Live</div></div>
+    <input class="search" id="search" placeholder="Search by name, phone, leader or department..." oninput="render()"/>
+    <div class="scroll"><table>
+      <thead><tr><th>#</th><th>Name</th><th>Phone</th><th>Leader</th><th>Department</th><th>Location</th><th>Type</th><th>Service</th><th>Time</th><th></th></tr></thead>
+      <tbody id="body"></tbody>
+    </table></div>
+  </div>
+  <div class="staff" id="qr-col">
+    <div class="card">
+      <div class="card-top"><h2>QR Code</h2></div>
+      <div class="qr-wrap"><img id="qr-img" alt="Check-in page QR code"/><p>Members scan this to check in</p><a id="qr-link" target="_blank"></a></div>
+      <button class="btn primary wide" onclick="printQR()">Print QR</button>
+    </div>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+  let records = [], services = [], timer;
+  const isToday = () => $('date').value === today();
+
+  async function loadServices() {
+    const all = await api('/api/services?date=' + $('date').value);
+    services = all.filter((s) => s.status !== 'cancelled');
+    const cur = $('service').value;
+    $('service').innerHTML = options(services.map((s) => [s.id, s.name]), cur, 'All services');
+  }
+  async function changed() {
+    if (!$('date').value) $('date').value = today();
+    $('service').value = '';
+    await loadServices(); await load();
+  }
+  function goToday() { $('date').value = today(); changed(); }
+
+  async function load() {
+    const date = $('date').value, sid = $('service').value;
+    const qs = `?date=${date}&serviceId=${sid}`;
+    const [s, rows] = await Promise.all([api('/attendance/stats' + qs), api('/attendance' + qs)]);
+    if (date !== $('date').value || sid !== $('service').value) return;
+    records = rows;
+    $('today-btn').style.display = isToday() ? 'none' : '';
+    $('live').style.display = isToday() ? 'flex' : 'none';
+    $('sub').textContent = new Date(date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    $('table-title').textContent = isToday() ? "Today's attendance" : 'Attendance — ' + niceDate(date);
+    $('s-total').textContent = s.total; $('s-members').textContent = s.members; $('s-visitors').textContent = s.visitors;
+    const o = s.overall;
+    const more = [['First-time visitors', s.firstTime], ['Returning visitors', s.returning], ['Workers', s.workers], ['Non-workers', s.nonWorkers], ['Men', s.men], ['Women', s.women],
+      ['Children (under 13)', s.children], ['Youth (13–35)', s.youth], ['Registered members', o.members], ['Active visitors', o.activeVisitors], ['New members this month', o.newMembers],
+      ['Visitors converted', o.converted], ['Need follow-up', o.needFollowUp]];
+    $('more').innerHTML = more.map(([l, v]) => `<div class="stat small"><div class="lbl">${l}</div><div class="val">${v}</div></div>`).join('');
+    render();
+    const b = await api('/birthdays/today');
+    $('bday').style.display = b.length ? 'block' : 'none';
+    $('bday').textContent = '🎂 ' + (b.length === 1 ? `It's ${b[0].name}'s birthday today!` : 'Birthdays today: ' + b.map((p) => p.name).join(', '));
+  }
+  function filtered() {
+    const q = $('search').value.toLowerCase();
+    return records.filter((r) => [r.name, r.phone, r.leader, r.department, r.location].some((v) => String(v || '').toLowerCase().includes(q)));
+  }
+  const clock = (ts) => String(ts).slice(11, 16);
+  function render() {
+    tableRows('body', filtered().map((r, i) => `<tr><td>${i + 1}</td>
+      <td>${r.person_id && ME.role !== 'officer' ? `<a href="member.html?id=${r.person_id}">${esc(r.name)}</a>` : `<strong>${esc(r.name)}</strong>`}</td>
+      <td>${esc(r.phone) || '—'}</td><td>${esc(r.leader) || '—'}</td><td>${esc(r.department) || '—'}</td><td>${esc(r.location) || '—'}</td>
+      <td>${badge(r.type, r.type)}</td><td>${esc(r.service) || '—'}</td><td>${clock(r.created_at)}</td>
+      <td>${ME.role === 'admin' ? `<button class="btn tiny danger" onclick="removeRow(${r.id})">Remove</button>` : ''}</td></tr>`),
+      10, isToday() ? 'No check-ins yet today' : 'No check-ins recorded on this date');
+  }
+  async function removeRow(id) {
+    const r = records.find((x) => x.id === id);
+    const reason = prompt(`Remove ${r.name}'s attendance? This is recorded in the audit log.\n\nReason:`);
+    if (!reason) return;
+    if (await save(() => api(`/api/attendance/${id}/void`, { reason }))) load();
+  }
+  function exportCSV() {
+    downloadCSV(`attendance_${$('date').value}.csv`, [['Name', 'Phone', 'Leader', 'Department', 'Location', 'Type', 'Service', 'Time (GMT)'],
+      ...filtered().map((r) => [r.name, r.phone, r.leader, r.department, r.location, r.type, r.service, clock(r.created_at)])]);
+  }
+
+  // ---- Manual check-in ----
+  function openCheckin() {
+    if (!services.length) return toast('There is no service on this date. Ask an administrator to create one under Services.', false);
+    modal('Check someone in', `<label>Service</label><select class="field" id="c-service">${options(services.map((s) => [s.id, s.name]), $('service').value || services[0].id)}</select>
+      <div class="row" style="margin:10px 0"><button class="btn primary" id="tab-find" onclick="tab('find')">Search (returning)</button><button class="btn" id="tab-new" onclick="tab('new')">New visitor / member</button></div>
+      <div id="c-find"><input class="field" id="c-q" placeholder="Name, phone or ID..." oninput="find()" autocomplete="off"><div id="c-results" style="margin-top:8px"></div></div>
+      <div id="c-new" style="display:none">${personForm({}, { type: 'visitor' })}<button class="btn primary wide" style="margin-top:14px" onclick="registerAndCheck()">Register and check in</button></div>`);
+    $('c-q').focus();
+  }
+  function tab(t) {
+    $('c-find').style.display = t === 'find' ? '' : 'none'; $('c-new').style.display = t === 'new' ? '' : 'none';
+    $('tab-find').className = t === 'find' ? 'btn primary' : 'btn'; $('tab-new').className = t === 'new' ? 'btn primary' : 'btn';
+    $('modal-msg').className = 'msg';
+  }
+  let seq = 0, found = [];
+  async function find() {
+    const n = ++seq;
+    const list = await api('/api/lookup?q=' + encodeURIComponent($('c-q').value));
+    if (n !== seq || !$('c-results')) return;
+    found = list;
+    $('c-results').innerHTML = list.map((p) => `<button class="btn wide" style="text-align:left;margin-bottom:6px" onclick="pick(${p.id})">
+      <strong>${esc(p.name)}</strong> ${badge(p.type, p.type)}<br><span class="sub">${esc(p.code)} · ${esc(p.phone) || 'no phone'} · Leader: ${esc(p.leader) || '—'} · ${esc(p.department) || 'No department'}</span></button>`).join('')
+      || ($('c-q').value.length > 1 ? '<p class="note">No match. Use "New visitor / member".</p>' : '');
+  }
+  function result(r) {
+    const m = $('modal-msg'); if (!m) return;
+    m.textContent = checkinText(r); m.style.whiteSpace = 'pre-line';
+    m.className = 'msg success'; load();
+  }
+  const fail = (e) => { const m = $('modal-msg'); m.textContent = e.message; m.className = 'msg error'; };
+  async function pick(id) {
+    try { result(await api('/api/checkin', { personId: id, serviceId: $('c-service').value })); $('c-q').value = ''; $('c-results').innerHTML = ''; $('c-q').focus(); }
+    catch (e) { fail(e); }
+  }
+  async function registerAndCheck() {
+    try { result(await registerWithCheck('/api/people', { ...readPerson(), serviceId: $('c-service').value })); $('f-name').value = ''; $('f-phone').value = ''; $('f-location').value = ''; }
+    catch (e) { fail(e); }
+  }
+  function openAdd() {
+    modal('Add member', `<p class="note">Already in the system? Their phone number and a leader are enough.</p>${personForm({}, { type: 'member' })}`, 'Add member',
+      async () => { const r = await registerWithCheck('/members', readPerson()); load(); return r; });
+  }
+  async function printQR() {
+    const win = window.open('');
+    win.document.write(`<html><body style="text-align:center;font-family:Arial;padding:2rem"><h2>Church Check-in</h2><p>Scan this QR code to check in</p><img src="${$('qr-img').src}" style="width:250px" onload="print()"><p>God bless you!</p></body></html>`);
+  }
+
+  (async () => {
+    await page('Attendance Dashboard', ['admin', 'officer', 'leader']);
+    document.querySelectorAll('.admin').forEach((e) => { if (ME.role !== 'admin') e.remove(); });
+    if (ME.role === 'leader') document.querySelectorAll('.staff').forEach((e) => e.remove());
+    else { $('layout').className = 'dash'; await loadLists(); const qr = await api('/qrcode'); $('qr-img').src = qr.qr; $('qr-link').textContent = $('qr-link').href = qr.url; }
+    $('date').value = $('date').max = today();
+    await loadServices(); await load();
+    timer = setInterval(() => { if (isToday() && !document.hidden) load(); }, 15000);
+  })();
+</script>
+</body>
+</html>

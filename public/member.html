@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Member profile</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<div class="row" style="margin-bottom:1rem" id="actions"></div>
+<div class="stats">
+  <div class="stat"><div class="lbl">Services attended</div><div class="val" id="s-total">0</div></div>
+  <div class="stat green"><div class="lbl">Attendance</div><div class="val" id="s-pct">—</div></div>
+  <div class="stat blue"><div class="lbl">Last attended</div><div class="val" id="s-last" style="font-size:18px">—</div></div>
+  <div class="stat amber"><div class="lbl">Missed in a row</div><div class="val" id="s-missed">0</div></div>
+</div>
+<div class="grid2">
+  <div class="card"><div class="card-top"><h2>Details</h2></div><dl id="details"></dl></div>
+  <div class="card" style="text-align:center"><div class="card-top"><h2>QR identification</h2></div><img id="qr" style="width:180px" alt="Personal QR code"><p class="note" id="qr-code"></p></div>
+</div>
+<div class="card"><div class="card-top"><h2>Attendance history</h2></div><div class="scroll"><table><thead><tr><th>Date</th><th>Service</th><th>As</th><th>How</th><th></th></tr></thead><tbody id="history"></tbody></table></div></div>
+<div class="card"><div class="card-top"><h2>Follow-up history</h2><button class="btn" onclick="followupModal(P, load)">Record follow-up</button></div><div class="scroll"><table><thead><tr><th>When</th><th>Action</th><th>Status</th><th>By</th><th>Notes</th></tr></thead><tbody id="follow"></tbody></table></div></div>
+<div class="card" id="audit-card"><div class="card-top"><h2>Membership audit history</h2></div><div class="scroll"><table><thead><tr><th>When</th><th>Change</th><th>By</th><th>Details</th></tr></thead><tbody id="audit"></tbody></table></div></div>
+<script src="common.js"></script>
+<script>
+  const id = new URLSearchParams(location.search).get('id');
+  let P, DATA;
+  async function load() {
+    try { DATA = await api('/api/people/' + encodeURIComponent(id)); } catch (e) { return toast(e.message, false); }
+    const p = (P = DATA.person), admin = ME.role === 'admin';
+    $('sub').textContent = p.name;
+    $('s-total').textContent = p.total; $('s-pct').textContent = p.percentage == null ? '—' : p.percentage + '%';
+    $('s-last').textContent = niceDate(p.lastAttendance); $('s-missed').textContent = p.missedStreak;
+    const rows = [['Full name', p.name], ['Type', p.type], ['Status', p.status], ['Member ID', p.memberId], ['Visitor ID', p.visitorId], ['Phone', p.phone], ['Department', p.department], ['Leader', p.leader],
+      ['Family', p.family && p.family + (DATA.familyMembers.length ? ' (with ' + DATA.familyMembers.map((m) => m.name).join(', ') + ')' : '')], ['Gender', p.gender], ['Age', p.age], ['Birthday', birthday(p)], ['Location', p.location],
+      ['Registered as visitor', p.visitorId && niceDate(p.registeredAt)], ['First visit', p.firstVisit && niceDate(p.firstVisit)], ['Membership date', p.membershipDate && niceDate(p.membershipDate)],
+      ['Converted', p.conversionSource && `${niceDate(p.convertedAt)} (${p.conversionSource})`], ['Follow-up', (p.flag || DATA.followups.length) && STATUS_TEXT[p.followStatus]]];
+    $('details').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v) || '—'}</dd>`).join('');
+    $('qr').src = `/qr/${DATA.code}.png`; $('qr-code').textContent = p.type === 'member' ? p.memberId : p.visitorId;
+    tableRows('history', DATA.history.map((a) => `<tr><td>${niceDate(a.date)}</td><td>${esc(a.service) || '—'} ${a.serviceStatus === 'cancelled' ? badge('cancelled', 'Cancelled') : ''}</td><td>${badge(a.type, a.type)}</td>
+      <td>${a.voided_at ? badge('none', 'Removed: ' + a.void_reason) : esc(a.method)}</td><td>${admin && !a.voided_at ? `<button class="btn tiny danger" onclick="removeRow(${a.id})">Remove</button>` : ''}</td></tr>`), 5, 'No attendance yet');
+    tableRows('follow', DATA.followups.map((f) => `<tr><td>${niceDate(f.created_at)}</td><td>${esc(f.kind)}</td><td>${badge(f.status, STATUS_TEXT[f.status])}</td><td>${esc(f.user_name)}</td><td>${esc(f.notes)}</td></tr>`), 5, 'No follow-up recorded');
+    tableRows('audit', DATA.audit.map((a) => `<tr><td>${esc(a.created_at)}</td><td>${esc(a.action)}</td><td>${esc(a.username)}</td><td>${esc(a.details)}</td></tr>`), 4, 'No changes recorded');
+    $('audit-card').style.display = admin ? '' : 'none';
+    $('actions').innerHTML = admin ? `<button class="btn primary" onclick="edit()">Edit / transfer</button><button class="btn" onclick="addPast()">Add missed attendance</button>
+      ${p.type === 'visitor' ? '<button class="btn" onclick="convert()">Convert to member</button>' : ''}<a class="btn" href="cards.html?id=${p.id}">Print ID card</a>` : '';
+  }
+  function edit() {
+    modal('Edit profile', `${personForm(P)}<label>Status</label><select class="field" id="f-status">${options(['active', 'inactive', 'transferred', 'archived'], P.status)}</select>
+      <label>Family group (type a family name)</label><input class="field" id="f-family" value="${esc(P.family)}" placeholder="e.g. Asante family">`, 'Save changes', async () => {
+      const body = { ...readPerson(), status: $('f-status').value, family: $('f-family').value };
+      delete body.type;
+      if (String(body.leaderId) !== String(P.leaderId || '') || body.status !== P.status) { if (!confirm('Save the change of leader or status for ' + P.name + '?')) return false; }
+      const r = await api('/api/people/' + P.id, body, 'PUT'); load(); return r;
+    });
+  }
+  function convert() {
+    modal('Convert to member', `<p class="note">${esc(P.name)} has ${P.total} attendance(s). All history is kept.</p><label>Leader</label><select class="field" id="cv-leader">${leaderOptions(P.leaderId)}</select><label>Department (up to 3)</label>${deptChecks('')}`, 'Confirm conversion', async () => {
+      const r = await api(`/api/people/${P.id}/convert`, { leaderId: $('cv-leader').value, departments: [...document.querySelectorAll('#f-depts input:checked')].map((c) => c.value) }); load(); return r;
+    });
+  }
+  async function addPast() {
+    const list = (await api('/api/services')).filter((s) => s.status !== 'cancelled' && s.service_date <= today());
+    modal('Add missed attendance', `<p class="note">For corrections. This is recorded in the audit log.</p><select class="field" id="ap">${options(list.map((s) => [s.id, `${s.service_date} · ${s.name}`]), '', 'Choose a service')}</select>`, 'Add attendance',
+      async () => { if (!confirm('Add this attendance record?')) return false; const r = await api('/api/attendance', { personId: P.id, serviceId: $('ap').value }); load(); return r; });
+  }
+  async function removeRow(aid) {
+    const reason = prompt('Remove this attendance record? Reason:');
+    if (reason && (await save(() => api(`/api/attendance/${aid}/void`, { reason })))) load();
+  }
+  (async () => { await page('Profile', ['admin', 'leader']); await loadLists(); await load(); })();
+</script>
+</body>
+</html>
