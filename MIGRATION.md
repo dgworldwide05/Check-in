@@ -1,3 +1,5 @@
+> **Older note (leaders update).** For the current upgrade, follow README.md instead.
+
 # Leaders & member assignments: migration guide
 
 This update adds church leaders to the check-in system. Every member can be linked to a leader, and the leader's name shows at check-in, in the attendance table, in search and in the CSV exports.
