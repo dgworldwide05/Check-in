@@ -9,25 +9,45 @@
 <body>
 <div id="header"></div>
 <div class="card" style="max-width:520px;margin:0 auto">
+  <div class="row" style="margin-bottom:8px"><button class="btn primary" id="m-in" onclick="setMode(false)">Check in</button><button class="btn" id="m-info" onclick="setMode(true)">View details only</button></div>
   <label>Service</label><select class="field" id="service"></select>
   <video id="video" playsinline muted style="width:100%;border-radius:8px;background:#111;margin:12px 0;display:none"></video>
   <button class="btn primary wide" id="start" onclick="start()">Start camera</button>
   <label>Or type / scan a code (USB scanner, or Member ID)</label>
   <form class="row" style="flex-wrap:nowrap" onsubmit="event.preventDefault();send($('code').value);$('code').value=''">
-    <input class="field" id="code" placeholder="DGW-M-00001"><button class="btn primary">Check in</button></form>
+    <input class="field" id="code" placeholder="DGW-M-00001"><button class="btn primary">Go</button></form>
   <div class="msg" id="msg" style="font-size:16px"></div>
+  <div id="person"></div>
 </div>
 <script src="/vendor/jsqr.js"></script>
 <script src="common.js"></script>
 <script>
-  let last = '', lastAt = 0, busy = false;
+  let last = '', lastAt = 0, busy = false, infoOnly = false;
+  function setMode(info) {
+    infoOnly = info; last = '';
+    $('m-in').className = info ? 'btn' : 'btn primary'; $('m-info').className = info ? 'btn primary' : 'btn';
+    $('msg').className = 'msg'; $('person').innerHTML = '';
+  }
+  function showCard(p) {
+    const rows = [['ID', p.code], ['Status', p.status], ['Leader', p.leader], ['Phone', p.phone], ['Department', p.department], ['Location', p.location], ['Gender', p.gender], ['Family', p.family],
+      ['Birthday', p.birthdayDay && birthday(p)], [p.type === 'member' ? 'Member since' : 'First visit', p.joined && niceDate(p.joined)], ['Last attended', p.lastAttendance && niceDate(p.lastAttendance)]];
+    $('person').innerHTML = `<div style="margin-top:16px;border-top:4px solid #5C1B32;padding-top:12px">
+      <p style="font-size:20px;font-weight:bold;color:#111">${esc(p.name)} ${badge(p.type, p.type)}</p>
+      <div class="stats" style="margin:12px 0"><div class="stat small"><div class="lbl">Times attended</div><div class="val">${p.count}</div></div><div class="stat small"><div class="lbl">This month</div><div class="val">${p.monthCount}</div></div></div>
+      <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v) || '—'}</dd>`).join('')}</dl>
+      ${ME.role === 'admin' ? `<a class="btn primary wide" style="margin-top:14px;text-align:center" href="member.html?id=${p.id}">Open full profile and history</a>` : ''}</div>`;
+  }
   function show(text, ok) { $('msg').textContent = text; $('msg').className = 'msg ' + (ok ? 'success' : 'error'); }
   async function send(code) {
     if (!code.trim() || busy) return;
-    if (!$('service').value) return show('Choose a service first', false);
+    if (!infoOnly && !$('service').value) return show('Choose a service first, or use "View details only"', false);
     busy = true;
-    try { const r = await api('/api/checkin/scan', { code, serviceId: $('service').value }); show(checkinText(r), true); $('msg').style.whiteSpace = 'pre-line'; navigator.vibrate?.(80); }
-    catch (e) { show(e.message, false); }
+    $('person').innerHTML = '';
+    try {
+      const r = await api(infoOnly ? '/api/scan-info' : '/api/checkin/scan', { code, serviceId: $('service').value });
+      if (infoOnly) $('msg').className = 'msg'; else show(r.message, true);
+      showCard(r.card); navigator.vibrate?.(80);
+    } catch (e) { show(e.message, false); }
     busy = false;
   }
   async function start() {

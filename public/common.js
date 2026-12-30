@@ -149,7 +149,7 @@ async function registerWithCheck(url, body) {
 }
 
 // Name, ID, leader and department shown after a staff check-in
-const checkinText = (r) => `${r.message}\n${r.person.code} · Leader: ${r.person.leader || '—'} · Department: ${r.person.department || '—'}`;
+const checkinText = (r) => `${r.message}\n${r.person.code} · Leader: ${r.person.leader || '—'} · Department: ${r.person.department || '—'} · Attended: ${r.count} time(s)`;
 
 // Follow-up form shared by the follow-up page and the profile page
 function followupModal(person, after) {

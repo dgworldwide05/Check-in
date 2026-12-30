@@ -93,6 +93,16 @@
 
   <p style="font-size:13px; color:#666; margin-bottom:1.5rem">Use the phone number you signed up with to check in next time.</p>
 
+  <div id="my-record" style="display:none;max-width:360px;margin:0 auto 1.5rem;background:white;border-radius:16px;border-top:6px solid #5C1B32;padding:1.2rem;box-shadow:0 2px 12px rgba(0,0,0,0.1)">
+    <p style="font-size:13px;color:#666">You have come to church</p>
+    <p style="font-size:48px;font-weight:bold;color:#5C1B32;line-height:1.1" id="my-count"></p>
+    <p style="font-size:13px;color:#666;margin-bottom:12px" id="my-month"></p>
+    <p style="font-size:14px;color:#111;margin-bottom:8px" id="my-leader"></p>
+    <div id="my-progress" style="display:none;margin-bottom:8px"><div style="height:8px;background:#eee;border-radius:4px;overflow:hidden"><div id="my-bar" style="height:100%;background:#5C1B32"></div></div><p style="font-size:12px;color:#666;margin-top:6px" id="my-steps"></p></div>
+    <p style="font-size:13px;color:#155724;font-weight:bold" id="my-cheer"></p>
+    <p style="font-size:11px;color:#999;margin-top:8px" id="my-id"></p>
+  </div>
+
   <div id="my-qr" style="display:none;margin-bottom:1.5rem"><img alt="Your personal QR code" style="width:180px"><p style="font-size:12px;color:#666">Screenshot this: it is your personal check-in QR code.</p></div>
 
   <div style="background:#d4edda; border-radius:12px; padding:1rem; font-size:13px; color:#155724;">
@@ -265,14 +275,35 @@ if (!ghanaPhone) return showMsg('Please enter a valid Ghana phone number e.g. 02
       if (!data.success) return showMsg(data.message, 'error');
       showSuccess({
         title: data.alreadyCheckedIn ? `You're already checked in, ${data.name}!` : `Welcome, ${data.name}!`,
-        sub: [data.service, data.leader ? `Your leader: ${data.leader}` : 'God bless you', data.converted ? '🎉 You are now a member of the church!' : ''].filter(Boolean).join(' · ')
+        sub: [data.service, data.converted ? '🎉 You are now a member of the church!' : ''].filter(Boolean).join(' · ')
       });
+      showRecord(data);
       const qr = document.getElementById('my-qr');
       qr.querySelector('img').src = `/qr/${data.code}.png`;
       qr.style.display = 'block';
     } catch (e) {
       showMsg('No connection. Please try again or ask an usher.', 'error');
     } finally { sending = false; }
+  }
+
+  function showRecord(d) {
+    const el = (id) => document.getElementById(id);
+    const times = (n) => `${n} time${n === 1 ? '' : 's'}`;
+    el('my-count').textContent = times(d.count);
+    el('my-month').textContent = `${times(d.monthCount)} this month`;
+    el('my-leader').textContent = d.leader ? `Your leader: ${d.leader}` : 'A leader will be assigned to you soon';
+    el('my-id').textContent = d.memberId || '';
+    if (d.type === 'visitor' && d.count < d.convertAfter) {
+      el('my-progress').style.display = 'block';
+      el('my-bar').style.width = Math.round((d.count / d.convertAfter) * 100) + '%';
+      const left = d.convertAfter - d.count;
+      el('my-steps').textContent = `${left} more visit${left === 1 ? '' : 's'} and you become a member`;
+    }
+    el('my-cheer').textContent = d.converted ? '🎉 Welcome to the family! You are now a member.'
+      : d.count === 1 ? '🌟 We are so glad you came!'
+      : d.count % 10 === 0 ? `🏆 Wonderful! That is ${d.count} times.`
+      : d.monthCount >= 4 ? '🔥 You have been so faithful this month!' : '💛 It is good to see you again!';
+    el('my-record').style.display = 'block';
   }
 
   async function showSuccess({ title, sub }) {
