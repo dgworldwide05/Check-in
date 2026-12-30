@@ -90,7 +90,15 @@ async function pickService(wanted) {
   if (!s) throw new AppError('Please choose which service you are attending', 400, { chooseService: open.map((x) => ({ id: x.id, name: x.name })) });
   return s;
 }
-const publicResult = (r, extra) => ({
+// What the person sees about themselves after checking in. No other private details are shown publicly.
+async function thisMonth(personId) {
+  const [r] = await q(`SELECT COUNT(DISTINCT a.service_id) AS c FROM attendance a JOIN services s ON s.id = a.service_id
+    WHERE a.person_id = ? AND a.voided_at IS NULL AND s.status <> 'cancelled' AND a.date >= ?`, [personId, today().slice(0, 8) + '01']);
+  return r.c;
+}
+const publicResult = async (r, extra) => ({
+  count: r.count, monthCount: await thisMonth(r.person.id), type: r.person.type, convertAfter: P.CONVERT_AFTER,
+  memberId: r.person.type === 'member' ? r.person.member_id : r.person.visitor_id,
   success: true, name: r.person.name, leader: r.person.leader || null, service: r.service.name,
   alreadyCheckedIn: r.already, converted: r.converted, code: r.person.public_code,
   message: r.already ? 'You are already checked in for this service!' : 'Checked in successfully!', ...extra
@@ -159,12 +167,31 @@ const staffResult = (r) => ({
 app.post('/api/checkin', STAFF, handle(async (req) => staffResult(
   await P.checkIn({ personId: int(req.body.personId), serviceId: int(req.body.serviceId), method: 'manual', user: req.user }))));
 app.post('/api/checkin/scan', STAFF, handle(async (req) => {
-  const m = String(req.body.code || '').trim().match(/^(?:DGW:)?([a-f0-9]{24}|DGW-[MV]-\d+)$/i);
+  const id = await findByCode(req.body.code);
+  const r = staffResult(await P.checkIn({ personId: id, serviceId: int(req.body.serviceId), method: 'qr', user: req.user }));
+  return { ...r, card: await personCard(id) };
+}));
+// Everything staff need to know about one person, for the scan screen
+const findByCode = async (raw) => {
+  const m = String(raw || '').trim().match(/^(?:DGW:)?([a-f0-9]{24}|DGW-[MV]-\d+)$/i);
   if (!m) throw new AppError('That is not a Dwellers Gold member or visitor code');
   const [p] = await q('SELECT id FROM members WHERE public_code = ? OR member_id = ? OR visitor_id = ?', [m[1], m[1], m[1]]);
   if (!p) throw new AppError('No person matches that code', 404);
-  return staffResult(await P.checkIn({ personId: p.id, serviceId: int(req.body.serviceId), method: 'qr', user: req.user }));
-}));
+  return p.id;
+};
+async function personCard(id) {
+  const p = await P.getPerson(id);
+  const [a] = await q(`SELECT MAX(a.date) AS last FROM attendance a JOIN services s ON s.id = a.service_id
+    WHERE a.person_id = ? AND a.voided_at IS NULL AND s.status <> 'cancelled'`, [id]);
+  return {
+    id: p.id, name: p.name, type: p.type, status: p.status, code: p.type === 'member' ? p.member_id : p.visitor_id, phone: p.phone,
+    leader: p.leader, department: p.department, location: p.location, gender: p.gender, family: p.family,
+    birthdayDay: p.birthday_day, birthdayMonth: p.birthday_month, joined: p.membership_date || p.first_visit_date,
+    count: await P.qualifyingCount(id), monthCount: await thisMonth(id), lastAttendance: a.last
+  };
+}
+app.post('/api/scan-info', STAFF, handle(async (req) => ({ success: true, card: await personCard(await findByCode(req.body.code)) })));
+
 // Register from the staff side, optionally checking the person in at the same time
 app.post('/api/people', STAFF, handle(async (req) => {
   const b = { ...req.body };
