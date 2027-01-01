@@ -63,6 +63,19 @@ label{font-size:13px;color:#555;display:block;margin:10px 0 5px}
 .qr-wrap img{width:200px;height:200px;border:1px solid #eee;border-radius:8px;padding:8px}
 .qr-wrap p{font-size:12px;color:#666;margin-top:8px}.qr-wrap a{font-size:12px;color:#111;word-break:break-all}
 dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:13px}dt{color:#666}dd{color:#111}
+body{padding-bottom:90px}
+.toast{bottom:84px}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:8000;display:flex;justify-content:center;background:#fff;border-top:1px solid #ddd;padding:6px 0 calc(6px + env(safe-area-inset-bottom))}
+.tabbar a{flex:1;max-width:130px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;color:#666;text-decoration:none;padding:4px}
+.tabbar a span{font-size:20px}.tabbar a.on{color:#5C1B32;font-weight:bold}
+.simple{max-width:460px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.simple .stats{grid-template-columns:1fr 1fr;margin:0}.simple .stat{text-align:center}.simple .stat .lbl{margin:4px 0 0}
+.simple .msg{margin:0}.simple .btn.wide{display:block;text-align:center;background:#fff}
+.bigbtn{display:block;text-align:center;background:#5C1B32;color:#fff;text-decoration:none;border-radius:12px;padding:26px;font-size:20px;font-weight:bold}
+.person{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid #eee;border-radius:10px;padding:12px;margin-bottom:8px;text-align:left;font:14px Arial,sans-serif;color:#333}
+.person a{color:#111;text-decoration:none}
+.person .go,.person a.go{border:1px solid #5C1B32;color:#5C1B32;border-radius:8px;padding:8px 14px;white-space:nowrap;font-size:13px}
+.center{text-align:center}
 @media (max-width:900px){.dash{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:640px){
   body{padding:1rem .75rem}
@@ -72,4 +85,4 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:13px}dt{co
   .nav{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.nav .btn{white-space:nowrap}
   input,select,textarea{font-size:16px}
 }
-@media print{.noprint,.top,.nav{display:none!important}body{background:white;padding:0}}
+@media print{.noprint,.top,.nav,.tabbar{display:none!important}body{background:white;padding:0}}

@@ -23,7 +23,7 @@
     try {
       await api('/api/login', { username: $('u').value, password: $('p').value });
       const next = new URLSearchParams(location.search).get('next') || '';
-      location.href = /^\/[a-z]+\.html(\?[\w=&-]*)?$/.test(next) ? next : '/attendance.html';
+      location.href = /^\/[a-z]+\.html(\?[\w=&-]*)?$/.test(next) ? next : '/home.html';
     } catch (err) { $('msg').textContent = err.message; $('msg').className = 'msg error'; }
   };
 </script>

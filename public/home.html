@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Home</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<main class="simple" id="main"></main>
+<script src="common.js"></script>
+<script>
+  let services = [], found = [], seq = 0, absentees = [], people = [];
+  const stat = (id, label, cls = '') => `<div class="stat ${cls}"><div class="val" id="${id}">–</div><div class="lbl">${label}</div></div>`;
+
+  // ---- Admin home ----
+  async function adminHome() {
+    $('main').innerHTML = `<div class="stats">${stat('s-today', 'checked in today')}${stat('s-members', 'members')}</div>
+      <a class="bigbtn" href="home.html?checkin=1">Check in</a>
+      <a class="btn wide center" href="followups.html" id="s-follow" style="display:none"></a>`;
+    const s = await api('/attendance/stats?date=' + today());
+    $('s-today').textContent = s.total; $('s-members').textContent = s.overall.members;
+    if (s.overall.needFollowUp) { $('s-follow').style.display = 'block'; $('s-follow').textContent = `${s.overall.needFollowUp} ${s.overall.needFollowUp === 1 ? 'person needs' : 'people need'} follow-up`; }
+  }
+
+  // ---- Check-in (attendance officer, and admin) ----
+  async function checkinHome() {
+    $('main').innerHTML = `<select class="field" id="service" style="display:none"></select>
+      <p class="note" id="none" style="display:none">There is no service today. An administrator can create one under Services.</p>
+      <a class="bigbtn" href="scan.html">Scan QR code</a>
+      <input class="field" id="find" placeholder="Or search a name or phone" oninput="find()" autocomplete="off">
+      <div class="msg" id="msg"></div><div id="results"></div>
+      <button class="btn wide" onclick="newVisitor()">+ New visitor</button>
+      <p class="center sub">Checked in today: <strong id="s-today">–</strong></p>
+      <p class="center"><a class="sub" href="attendance.html">See today's list</a></p>`;
+    services = (await api('/api/services?date=' + today())).filter((s) => s.status !== 'cancelled');
+    $('service').innerHTML = options(services.map((s) => [s.id, s.name]), services.length === 1 ? services[0].id : '', 'Choose a service');
+    $('service').style.display = services.length > 1 ? '' : 'none';
+    $('none').style.display = services.length ? 'none' : '';
+    await count();
+  }
+  async function count() { $('s-today').textContent = (await api('/attendance/stats?date=' + today())).total; }
+  function say(text, ok) { $('msg').textContent = text; $('msg').className = 'msg ' + (ok ? 'success' : 'error'); }
+  function chosenService() {
+    if (!services.length) return say('There is no service today.', false);
+    if (!$('service').value) return say('Choose a service first.', false);
+    return $('service').value;
+  }
+  async function find() {
+    const n = ++seq, text = $('find').value.trim();
+    const list = text.length > 1 ? await api('/api/lookup?q=' + encodeURIComponent(text)) : [];
+    if (n !== seq) return;
+    found = list; $('msg').className = 'msg';
+    $('results').innerHTML = list.map((p) => `<button class="person" onclick="pick(${p.id})"><span><strong>${esc(p.name)}</strong><br><span class="sub">${esc(p.phone) || esc(p.code)}</span></span><span class="go">Check in</span></button>`).join('')
+      || (text.length > 1 ? '<p class="note">No match. Use "New visitor".</p>' : '');
+  }
+  async function pick(id) {
+    const sid = chosenService(); if (!sid) return;
+    try {
+      const r = await api('/api/checkin', { personId: id, serviceId: sid });
+      say(r.message, true); $('find').value = ''; $('results').innerHTML = ''; await count();
+    } catch (e) { say(e.message, false); }
+  }
+  async function newVisitor() {
+    const sid = chosenService(); if (!sid) return;
+    await loadLists();
+    modal('New visitor', `<label>Full name *</label><input class="field" id="v-name">
+      <label>Phone number</label><input class="field" type="tel" id="v-phone" maxlength="16">
+      <label>Where do they stay?</label><input class="field" id="v-location">
+      <label>Leader</label><select class="field" id="v-leader">${leaderOptions('')}</select>`, 'Save and check in', async () => {
+      const r = await registerWithCheck('/api/people', { name: $('v-name').value, phone: $('v-phone').value, location: $('v-location').value, leaderId: $('v-leader').value, type: 'visitor', departments: [], serviceId: sid });
+      say(r.message, true); count(); return r;
+    });
+  }
+
+  // ---- Leader home ----
+  const call = (p) => (p.phone ? `<a class="go" href="tel:${esc(p.phone)}">Call</a>` : '<span class="sub">No phone</span>');
+  async function leaderHome() {
+    if (location.hash === '#people') {
+      $('main').innerHTML = `<input class="field" id="q" placeholder="Search my people" oninput="renderPeople()"><div id="list"></div>`;
+      people = (await api('/members')).filter((p) => p.status !== 'archived').sort((a, b) => a.name.localeCompare(b.name));
+      return renderPeople();
+    }
+    $('main').innerHTML = `<div class="stats">${stat('s-today', 'came today', 'green')}${stat('s-miss', 'need a call', 'red')}</div><div id="list"></div>`;
+    await loadMissing();
+  }
+  function renderPeople() {
+    const q = $('q').value.toLowerCase();
+    $('list').innerHTML = people.filter((p) => [p.name, p.phone].some((v) => String(v || '').toLowerCase().includes(q)))
+      .map((p) => `<div class="person"><a href="member.html?id=${p.id}"><strong>${esc(p.name)}</strong><br><span class="sub">${esc(p.type)}</span></a>${call(p)}</div>`).join('')
+      || '<p class="empty">No one found</p>';
+  }
+  async function loadMissing() {
+    const [s, f] = await Promise.all([api('/attendance/stats?date=' + today()), api('/api/followups')]);
+    absentees = f.absentees.filter((p) => p.followStatus !== 'resolved');
+    $('s-today').textContent = s.total; $('s-miss').textContent = absentees.length;
+    $('list').innerHTML = absentees.map((p) => `<div class="person"><a href="member.html?id=${p.id}"><strong>${esc(p.name)}</strong><br>
+        <span class="sub">${p.missedStreak ? `Missed ${p.missedStreak} service${p.missedStreak === 1 ? '' : 's'}` : 'Coming less often'}${p.followStatus === 'pending' ? '' : ' · ' + STATUS_TEXT[p.followStatus]}</span></a>
+        <span class="row" style="flex-wrap:nowrap">${call(p)}<button class="btn" onclick="record(${p.id})">Note</button></span></div>`).join('')
+      || '<p class="empty">No one needs a call right now</p>';
+  }
+  const record = (id) => followupModal(absentees.find((p) => p.id === id), loadMissing);
+
+  (async () => {
+    await page('Home', ['admin', 'officer', 'leader']);
+    const checking = new URLSearchParams(location.search).has('checkin');
+    if (ME.role === 'leader') { window.onhashchange = () => location.reload(); await leaderHome(); }
+    else if (ME.role === 'officer' || checking) await checkinHome();
+    else await adminHome();
+  })();
+</script>
+</body>
+</html>

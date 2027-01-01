@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>More</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<main class="simple" id="main"></main>
+<script src="common.js"></script>
+<script>
+  (async () => {
+    await page('More', ['admin', 'leader']);
+    $('main').innerHTML = NAV.filter((n) => n[2].includes(ME.role)).map((n) => `<a class="btn wide" href="${n[0]}">${n[1]}</a>`).join('')
+      + `<button class="btn wide" onclick="changePassword()">Change password</button><button class="btn wide danger" onclick="signOut()">Sign out</button>
+      <p class="center sub">Signed in as ${esc(ME.name)} (${esc(ME.role)})</p>`;
+  })();
+</script>
+</body>
+</html>

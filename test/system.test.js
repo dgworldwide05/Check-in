@@ -266,3 +266,24 @@ test('dashboard counts first-time and returning visitors', async () => {
   assert.deepStrictEqual([first.firstTime, first.returning, next.firstTime, next.returning], [1, 0, 0, 1]);
   assert.strictEqual(next.overall.activeVisitors, before.overall.activeVisitors);
 });
+
+test('scan shows full details, and self check-in shows the person their own count', async () => {
+  const id = await addPerson('Card Person', '0247000002', 'member', { leaderId: L2 });
+  await checkin(id, await service('Card A', -5));
+  const { code } = await profile(id);
+  const info = ok(await officer('/api/scan-info', { code: 'DGW:' + code }));
+  assert.deepStrictEqual([info.card.name, info.card.count, !!info.card.leader, info.card.phone], ['Card Person', 1, true, '0247000002']);
+  assert.strictEqual((await anon('/api/scan-info', { code })).status, 401);
+  assert.strictEqual((await leader('/api/scan-info', { code })).status, 403);
+  const [[{ c }]] = await sql.query(`SELECT COUNT(*) c FROM ${DB}.attendance WHERE person_id = ?`, [id]);
+  assert.strictEqual(c, 1, 'viewing details must not check anyone in');
+  await service('Card Today', 0);
+  const svc = ok(await anon('/public/info')).services.find((s) => s.name === 'Card Today').id;
+  const me = ok(await anon('/checkin/id', { phone: '0247000002', serviceId: svc }));
+  assert.deepStrictEqual([me.count, me.type, !!me.leader, me.location, me.phone], [2, 'member', true, undefined, undefined]);
+});
+
+test('attendance officers only receive the three day totals', async () => {
+  assert.deepStrictEqual(Object.keys(ok(await officer('/attendance/stats'))).filter((k) => k !== 'success').sort(), ['members', 'total', 'visitors']);
+  assert.ok(ok(await admin('/attendance/stats')).overall);
+});

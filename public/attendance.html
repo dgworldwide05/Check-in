@@ -71,7 +71,8 @@
     $('table-title').textContent = isToday() ? "Today's attendance" : 'Attendance — ' + niceDate(date);
     $('s-total').textContent = s.total; $('s-members').textContent = s.members; $('s-visitors').textContent = s.visitors;
     const o = s.overall;
-    const more = [['First-time visitors', s.firstTime], ['Returning visitors', s.returning], ['Workers', s.workers], ['Non-workers', s.nonWorkers], ['Men', s.men], ['Women', s.women],
+    // Attendance officers see only the three totals above
+    const more = !o ? [] : [['First-time visitors', s.firstTime], ['Returning visitors', s.returning], ['Workers', s.workers], ['Non-workers', s.nonWorkers], ['Men', s.men], ['Women', s.women],
       ['Children (under 13)', s.children], ['Youth (13–35)', s.youth], ['Registered members', o.members], ['Active visitors', o.activeVisitors], ['New members this month', o.newMembers],
       ['Visitors converted', o.converted], ['Need follow-up', o.needFollowUp]];
     $('more').innerHTML = more.map(([l, v]) => `<div class="stat small"><div class="lbl">${l}</div><div class="val">${v}</div></div>`).join('');
