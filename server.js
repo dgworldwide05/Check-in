@@ -42,7 +42,7 @@ app.get('/vendor/:file', (req, res, next) => {
   if (!v) return next();
   res.sendFile(path.join(__dirname, 'node_modules', v[0], v[1]));
 });
-app.get('/', (req, res) => res.redirect('/home.html'));
+app.get('/', (req, res) => res.redirect('/attendance.html'));
 app.use(A.loadUser);
 // Whole-church totals need the full history, so they are kept briefly and cleared on every change.
 const totalsCache = new Map();

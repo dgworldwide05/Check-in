@@ -34,43 +34,34 @@ async function save(fn) {
   catch (e) { if (e.message !== 'signed out') toast(e.message, false); return null; }
 }
 
-// Everything that is not on the home screen. It is listed under "More".
 const NAV = [
-  ['attendance.html', 'Attendance list and church QR', ['admin', 'leader']],
-  ['scan.html', 'Scan QR', ['admin']],
+  ['attendance.html', 'Attendance Dashboard', ['admin', 'officer', 'leader']],
+  ['scan.html', 'Scan QR', ['admin', 'officer']],
+  ['members.html', 'All Members', ['admin', 'leader']],
   ['visitors.html', 'Visitors', ['admin', 'leader']],
-  ['followups.html', 'Follow-up and birthdays', ['admin', 'leader']],
+  ['followups.html', 'Follow-up', ['admin', 'leader']],
   ['services.html', 'Services', ['admin']],
-  ['report.html', 'Monthly report', ['admin', 'leader']],
-  ['reports.html', 'Reports', ['leader']],
+  ['report.html', 'Monthly Report', ['admin', 'leader']],
+  ['reports.html', 'Reports', ['admin', 'leader']],
   ['analytics.html', 'Analytics', ['admin']],
   ['admin.html', 'Settings', ['admin']]
 ];
-// The few buttons each role sees at the bottom of the screen
-const TABS = {
-  admin: [['home.html', 'Home', '🏠'], ['members.html', 'People', '👥'], ['reports.html', 'Reports', '📄'], ['more.html', 'More', '☰']],
-  leader: [['home.html', 'Missing', '🔔'], ['home.html#people', 'My people', '👥'], ['more.html', 'More', '☰']],
-  officer: [['home.html', 'Home', '🏠'], ['scan.html', 'Scan', '📷']]
-};
 
-// Draws the header and bottom buttons, and sends people who are not allowed elsewhere.
+// Draws the header and navigation, and sends people who are not allowed elsewhere.
 async function page(title, roles) {
   ME = (await api('/api/me')).user;
-  if (!roles.includes(ME.role)) { location.href = '/home.html'; throw new Error('not allowed'); }
-  const here = (location.pathname.split('/').pop() || 'home.html') + location.hash;
-  const tabs = TABS[ME.role];
-  const current = tabs.some((t) => t[0] === here) ? here : ME.role === 'officer' ? '' : 'more.html';
+  if (!roles.includes(ME.role)) { location.href = '/attendance.html'; throw new Error('not allowed'); }
+  const here = location.pathname.split('/').pop();
   $('header').innerHTML = `
     <div class="top">
-      <div class="row" style="flex-wrap:nowrap"><img src="logo.png" style="height:44px" alt="Dwellers Gold Worldwide" />
-        <div><p class="title">${esc(title)}</p><p class="sub" id="sub"></p></div></div>
-      ${ME.role === 'officer' ? '<div class="row"><button class="btn tiny" onclick="changePassword()">Password</button><button class="btn tiny" onclick="signOut()">Sign out</button></div>' : ''}
-    </div>`;
-  document.querySelector('.tabbar')?.remove();
-  const bar = document.createElement('nav');
-  bar.className = 'tabbar';
-  bar.innerHTML = tabs.map((t) => `<a class="${t[0] === current ? 'on' : ''}" href="${t[0]}"><span aria-hidden="true">${t[2]}</span>${t[1]}</a>`).join('');
-  document.body.appendChild(bar);
+      <div>
+        <img src="logo.png" style="height:60px;margin-bottom:4px" alt="Dwellers Gold Worldwide" />
+        <p class="title">${esc(title)}</p><p class="sub" id="sub"></p>
+      </div>
+      <div class="row"><span class="sub">${esc(ME.name)} · ${esc(ME.role)}</span>
+        <button class="btn" onclick="changePassword()">Password</button><button class="btn" onclick="signOut()">Sign out</button></div>
+    </div>
+    <nav class="row nav">${NAV.filter((n) => n[2].includes(ME.role)).map((n) => `<a class="btn ${n[0] === here ? 'primary' : ''}" href="${n[0]}">${n[1]}</a>`).join('')}</nav>`;
   return ME;
 }
 async function signOut() { await api('/api/logout', {}); location.href = '/login.html'; }

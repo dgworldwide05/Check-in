@@ -29,14 +29,12 @@
     $('msg').className = 'msg'; $('person').innerHTML = '';
   }
   function showCard(p) {
-    const main = [['Leader', p.leader], ['Phone', p.phone]];
-    const rows = [['ID', p.code], ['Status', p.status], ['Department', p.department], ['Location', p.location], ['Gender', p.gender], ['Family', p.family],
+    const rows = [['ID', p.code], ['Status', p.status], ['Leader', p.leader], ['Phone', p.phone], ['Department', p.department], ['Location', p.location], ['Gender', p.gender], ['Family', p.family],
       ['Birthday', p.birthdayDay && birthday(p)], [p.type === 'member' ? 'Member since' : 'First visit', p.joined && niceDate(p.joined)], ['Last attended', p.lastAttendance && niceDate(p.lastAttendance)]];
     $('person').innerHTML = `<div style="margin-top:16px;border-top:4px solid #5C1B32;padding-top:12px">
       <p style="font-size:20px;font-weight:bold;color:#111">${esc(p.name)} ${badge(p.type, p.type)}</p>
       <div class="stats" style="margin:12px 0"><div class="stat small"><div class="lbl">Times attended</div><div class="val">${p.count}</div></div><div class="stat small"><div class="lbl">This month</div><div class="val">${p.monthCount}</div></div></div>
-      <dl>${main.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v) || '—'}</dd>`).join('')}</dl>
-      <details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px">More details</summary><dl style="margin-top:8px">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v) || '—'}</dd>`).join('')}</dl></details>
+      <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v) || '—'}</dd>`).join('')}</dl>
       ${ME.role === 'admin' ? `<a class="btn primary wide" style="margin-top:14px;text-align:center" href="member.html?id=${p.id}">Open full profile and history</a>` : ''}</div>`;
   }
   function show(text, ok) { $('msg').textContent = text; $('msg').className = 'msg ' + (ok ? 'success' : 'error'); }
