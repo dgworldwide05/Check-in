@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Follow-up</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<p class="note">Absence is counted only for services that were held, that the person is expected to attend, on or after the day they joined. "Declining" means at least 2 fewer of their last 4 expected services than the 4 before.</p>
+<div class="stats" id="stats"></div>
+<div class="card">
+  <div class="card-top"><h2>Members requiring follow-up</h2></div>
+  <div class="filters"><input class="search" id="search" placeholder="Search by name, phone or leader..." oninput="render()"/>
+    <select id="f-flag" onchange="render()"><option value="">All reasons</option><option value="missed4">Missed 4+</option><option value="missed2">Missed 2–3</option><option value="declining">Declining</option></select>
+    <select id="f-status" onchange="render()"><option value="">All statuses</option><option value="pending">Pending</option><option value="contacted">Contacted</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></div>
+  <div class="scroll"><table><thead><tr><th>Name</th><th>Phone</th><th>Leader</th><th>Reason</th><th>Missed</th><th>Last attended</th><th>Status</th><th></th></tr></thead><tbody id="body"></tbody></table></div>
+</div>
+<div class="grid2">
+  <div class="card"><div class="card-top"><h2>Upcoming birthdays (30 days)</h2></div><div class="scroll"><table><tbody id="bd"></tbody></table></div></div>
+  <div class="card"><div class="card-top"><h2>Membership anniversaries (30 days)</h2></div><div class="scroll"><table><tbody id="an"></tbody></table></div></div>
+</div>
+<script src="common.js"></script>
+<script>
+  let data;
+  async function load() {
+    data = await api('/api/followups');
+    const a = data.absentees, n = (f) => a.filter(f).length;
+    $('stats').innerHTML = [['Need follow-up', n((p) => p.followStatus !== 'resolved'), 'amber'], ['Missed 4+ services', n((p) => p.flag === 'missed4'), 'red'], ['Missed 2–3', n((p) => p.flag === 'missed2'), 'amber'], ['Declining', n((p) => p.flag === 'declining'), 'blue']]
+      .map(([l, v, c]) => `<div class="stat ${c}"><div class="lbl">${l}</div><div class="val">${v}</div></div>`).join('');
+    render();
+    const u = await api('/api/upcoming');
+    tableRows('bd', u.birthdays.map((p) => `<tr><td><a href="member.html?id=${p.id}">${esc(p.name)}</a></td><td>${niceDate(p.date)}</td><td>${esc(p.phone)}</td></tr>`), 3, 'None in the next 30 days');
+    tableRows('an', u.anniversaries.map((p) => `<tr><td><a href="member.html?id=${p.id}">${esc(p.name)}</a></td><td>${niceDate(p.date)}</td><td>${p.years} year(s)</td></tr>`), 3, 'None in the next 30 days');
+  }
+  function render() {
+    const q = $('search').value.toLowerCase(), f = $('f-flag').value, s = $('f-status').value;
+    const list = data.absentees.filter((p) => (!f || p.flag === f) && (!s || p.followStatus === s) && [p.name, p.phone, p.leader].some((v) => String(v || '').toLowerCase().includes(q)));
+    tableRows('body', list.map((p) => `<tr><td><a href="member.html?id=${p.id}">${esc(p.name)}</a></td><td>${p.phone ? `<a href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : '—'}</td><td>${esc(p.leader) || '—'}</td>
+      <td>${badge(p.flag, FLAG_TEXT[p.flag])}</td><td>${p.missedStreak}</td><td>${niceDate(p.lastAttendance)}</td><td>${badge(p.followStatus, STATUS_TEXT[p.followStatus])}</td>
+      <td><button class="btn tiny" onclick="follow(${p.id})">Record</button></td></tr>`), 8, 'No one needs follow-up right now');
+  }
+  const follow = (id) => followupModal(data.absentees.find((p) => p.id === id), load);
+  (async () => { await page('Pastoral follow-up', ['admin', 'leader']); await load(); })();
+</script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Reports</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<div class="card">
+  <div class="filters">
+    <select id="type" onchange="changed()"></select>
+    <span id="w-from"><span id="l-from">From</span> <input type="date" id="from" onchange="load()"></span>
+    <span id="w-to">To <input type="date" id="to" onchange="load()"></span>
+    <select id="service" onchange="load()"></select>
+    <select id="department" onchange="load()"></select>
+    <select id="leader" onchange="load()"></select>
+    <select id="person" onchange="load()"></select>
+  </div>
+  <div class="row"><button class="btn primary" onclick="exportAs('xlsx')">Export Excel</button><button class="btn primary" onclick="exportAs('pdf')">Export PDF</button></div>
+</div>
+<div class="card"><div class="card-top"><h2 id="title">Report</h2><span class="sub" id="range"></span></div><div class="scroll"><table><thead id="head"></thead><tbody id="body"></tbody></table></div></div>
+<script src="common.js"></script>
+<script>
+  const TYPES = [['daily', 'Daily attendance'], ['weekly', 'Weekly attendance'], ['monthly', 'Monthly attendance'], ['annual', 'Annual attendance'], ['member', 'Member attendance history'], ['visitors', 'Visitor attendance'],
+    ['conversions', 'Visitor conversion'], ['departments', 'Department attendance'], ['leaders', 'Leader attendance'], ['absentees', 'Absentee follow-up'], ['growth', 'Membership growth']];
+  const SINGLE = { daily: 'Date', weekly: 'Week of', monthly: 'Month of', annual: 'Year of' };
+  const query = () => new URLSearchParams({ from: $('from').value, to: $('to').value, service: $('service').value, department: $('department').value, leaderId: $('leader').value, personId: $('person').value });
+  function changed() {
+    const t = $('type').value;
+    $('l-from').textContent = SINGLE[t] || 'From';
+    $('w-to').style.display = SINGLE[t] || t === 'absentees' ? 'none' : '';
+    $('w-from').style.display = t === 'absentees' ? 'none' : '';
+    $('person').style.display = t === 'member' ? '' : 'none';
+    $('service').style.display = ['absentees', 'conversions', 'growth'].includes(t) ? 'none' : '';
+    load();
+  }
+  async function load() {
+    const t = $('type').value;
+    $('head').innerHTML = '';
+    if (t === 'member' && !$('person').value) { $('title').textContent = 'Member attendance history'; $('range').textContent = ''; return tableRows('body', [], 1, 'Choose a person above'); }
+    try {
+      const r = await api(`/api/reports/${t}?` + query());
+      $('title').textContent = r.title; $('range').textContent = `${r.from === '2000-01-01' ? 'Start' : niceDate(r.from)} – ${niceDate(r.to)} · ${r.rows.length} rows`;
+      $('head').innerHTML = `<tr>${r.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>`;
+      tableRows('body', r.rows.map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`), r.columns.length, 'No records for these filters');
+    } catch (e) { toast(e.message, false); }
+  }
+  function exportAs(format) {
+    if ($('type').value === 'member' && !$('person').value) return toast('Choose a person first', false);
+    location.href = `/api/reports/${$('type').value}?format=${format}&` + query();
+  }
+  (async () => {
+    await page('Reports', ['admin', 'leader']);
+    await loadLists();
+    const [services, people] = await Promise.all([api('/api/services'), api('/members')]);
+    $('type').innerHTML = options(TYPES, 'daily');
+    $('service').innerHTML = options([...new Set(services.map((s) => s.name))], '', 'All services');
+    $('department').innerHTML = options(DEPTS, '', 'All departments');
+    $('leader').innerHTML = options(LEADERS.map((l) => [l.id, l.name]), '', 'All leaders');
+    $('person').innerHTML = options(people.map((p) => [p.id, `${p.name} (${p.memberId || p.visitorId})`]), '', 'Choose a person');
+    changed();
+  })();
+</script>
+</body>
+</html>

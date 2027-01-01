@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Settings</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<div class="card"><div class="card-top"><h2>User accounts</h2><button class="btn primary" onclick="userForm()">+ New account</button></div>
+  <p class="note">Administrator: everything. Leader: only their assigned members. Officer: check-in and register visitors.</p>
+  <div class="scroll"><table><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Leader</th><th>Active</th><th></th></tr></thead><tbody id="users"></tbody></table></div></div>
+<div class="grid2">
+  <div class="card"><div class="card-top"><h2>Leaders</h2><button class="btn" onclick="leaderForm()">+ Add leader</button></div><div class="scroll"><table><tbody id="leaders"></tbody></table></div></div>
+  <div class="card"><div class="card-top"><h2>Departments</h2><button class="btn" onclick="deptForm()">+ Add department</button></div><div class="row" id="depts"></div>
+    <div class="card-top" style="margin-top:1.5rem"><h2>Public sign-up</h2></div>
+    <label style="display:flex;gap:8px"><input type="checkbox" id="allow" onchange="save(() => api('/api/settings', { publicAllowMember: this.checked }, 'PUT'))"> Let people choose "Member" when they sign up on the check-in page</label>
+    <p class="note">Turn this off so every new sign-up starts as a visitor and becomes a member after four attendances.</p>
+    <div class="card-top" style="margin-top:1.5rem"><h2>Backup</h2></div><a class="btn" href="/api/backup">Download full backup</a><p class="note" style="margin-top:8px">Contains personal data. Store it somewhere private.</p></div>
+</div>
+<div class="card"><div class="card-top"><h2>Audit log</h2></div><div class="scroll" style="max-height:420px;overflow:auto"><table><thead><tr><th>When (GMT)</th><th>Who</th><th>Action</th><th>Record</th><th>Details</th></tr></thead><tbody id="audit"></tbody></table></div></div>
+<script src="common.js"></script>
+<script>
+  let users = [];
+  async function load() {
+    await loadLists();
+    const [u, s, a] = await Promise.all([api('/api/users'), api('/api/settings'), api('/api/audit')]);
+    users = u; $('allow').checked = s.publicAllowMember;
+    tableRows('users', u.map((x) => `<tr><td>${esc(x.username)}</td><td>${esc(x.name)}</td><td>${esc(x.role)}</td><td>${esc(x.leader) || '—'}</td><td>${x.active ? 'Yes' : 'No'}</td><td><button class="btn tiny" onclick="userForm(${x.id})">Edit</button></td></tr>`), 6, 'No accounts');
+    tableRows('leaders', LEADERS.map((l) => `<tr><td>${esc(l.name)}</td><td>${l.members} member(s)</td><td><button class="btn tiny" onclick="leaderForm(${l.id})">Rename</button></td></tr>`), 3, 'No leaders');
+    $('depts').innerHTML = DEPTS.map((d) => `<span class="badge">${esc(d)}</span>`).join('');
+    tableRows('audit', a.map((x) => `<tr><td>${esc(x.created_at)}</td><td>${esc(x.username)}</td><td>${esc(x.action)}</td><td>${esc(x.entity)} ${esc(x.entity_id)}</td><td>${esc(x.details)}</td></tr>`), 5, 'Nothing yet');
+  }
+  function userForm(id) {
+    const u = users.find((x) => x.id === id) || { role: 'leader', active: 1 };
+    modal(id ? 'Edit account' : 'New account', `${id ? '' : '<label>Username *</label><input class="field" id="u-user" autocapitalize="none">'}
+      <label>Full name *</label><input class="field" id="u-name" value="${esc(u.name)}">
+      <label>Role</label><select class="field" id="u-role">${options([['admin', 'Administrator'], ['leader', 'Leader'], ['officer', 'Attendance officer']], u.role)}</select>
+      <label>Which leader? (leader accounts)</label><select class="field" id="u-leader">${leaderOptions(u.leader_id, 'Choose a leader')}</select>
+      <label>${id ? 'New password (leave empty to keep)' : 'Password (8+ characters) *'}</label><input class="field" type="password" id="u-pass" autocomplete="new-password">
+      ${id ? `<label style="display:flex;gap:8px"><input type="checkbox" id="u-active" ${u.active ? 'checked' : ''}> Account is active</label>` : ''}`, 'Save', async () => {
+      const body = { name: $('u-name').value, role: $('u-role').value, leaderId: $('u-leader').value, password: $('u-pass').value };
+      const r = id ? await api('/api/users/' + id, { ...body, active: $('u-active').checked }, 'PUT') : await api('/api/users', { ...body, username: $('u-user').value });
+      load(); return r;
+    });
+  }
+  function leaderForm(id) {
+    const l = LEADERS.find((x) => x.id === id);
+    modal(id ? 'Rename leader' : 'Add leader', `<input class="field" id="ln" value="${esc(l?.name)}">`, 'Save', async () => { const r = id ? await api('/leaders/' + id, { name: $('ln').value }, 'PUT') : await api('/leaders', { name: $('ln').value }); load(); return r; });
+  }
+  function deptForm() { modal('Add department', '<input class="field" id="dn">', 'Save', async () => { const r = await api('/api/departments', { name: $('dn').value }); load(); return r; }); }
+  (async () => { await page('Settings', ['admin']); await load(); })();
+</script>
+</body>
+</html>

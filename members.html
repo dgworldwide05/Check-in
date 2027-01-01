@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>All Members</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<div class="row" style="margin-bottom:1rem">
+  <button class="btn primary admin" onclick="openConvert()">Convert visitor to member</button>
+  <button class="btn admin" onclick="openAddLeader()">+ Add leader</button>
+  <button class="btn" onclick="exportCSV()">Export CSV</button>
+  <a class="btn admin" href="cards.html">Print ID cards</a>
+  <button class="btn" onclick="load()">Refresh</button>
+</div>
+<div class="stats">
+  <div class="stat"><div class="lbl">People on file</div><div class="val" id="s-total">0</div></div>
+  <div class="stat green"><div class="lbl">Members</div><div class="val" id="s-members">0</div></div>
+  <div class="stat blue"><div class="lbl">Visitors on file</div><div class="val" id="s-visitors">0</div></div>
+</div>
+<div class="card" id="leader-card"><div class="card-top"><h2>Members per leader</h2></div><div class="row" id="counts"></div></div>
+<div class="card">
+  <div class="card-top"><h2>Registered members &amp; visitors</h2></div>
+  <div class="filters">
+    <input class="search" id="search" placeholder="Search by name, phone, ID, leader or department..." oninput="render()"/>
+    <select id="f-kind" onchange="render()"><option value="member">Members</option><option value="visitor">Visitors</option><option value="">Everyone</option></select>
+    <select id="f-st" onchange="render()"><option value="">All except archived</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="transferred">Transferred</option><option value="archived">Archived</option></select>
+    <select id="f-ld" onchange="render()"></select>
+    <select id="f-dp" onchange="render()"></select>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>#</th><th>Name</th><th>ID</th><th>Phone</th><th>Leader</th><th>Department</th><th>Birthday</th><th>Type</th><th>Status</th><th>Last attended</th><th></th></tr></thead>
+    <tbody id="body"></tbody>
+  </table></div>
+</div>
+<script src="common.js"></script>
+<script>
+  let people = [];
+  const code = (p) => (p.type === 'member' ? p.memberId : p.visitorId);
+  async function load() {
+    await loadLists();
+    people = await api('/members');
+    const live = people.filter((p) => p.status !== 'archived');
+    $('s-total').textContent = live.length;
+    $('s-members').textContent = live.filter((p) => p.type === 'member').length;
+    $('s-visitors').textContent = live.filter((p) => p.type === 'visitor').length;
+    $('counts').innerHTML = LEADERS.map((l) => `<span class="badge member">${esc(l.name)}: ${l.members}</span>`).join('') || '<span class="note">No leader linked to your account.</span>';
+    const ld = $('f-ld').value, dp = $('f-dp').value;
+    $('f-ld').innerHTML = options([...LEADERS.map((l) => [l.id, l.name]), ['none', 'No leader']], ld, 'All leaders');
+    $('f-dp').innerHTML = options(DEPTS, dp, 'All departments');
+    render();
+  }
+  function filtered() {
+    const q = $('search').value.toLowerCase(), k = $('f-kind').value, st = $('f-st').value, ld = $('f-ld').value, dp = $('f-dp').value;
+    return people.filter((p) => (!k || p.type === k) && (st ? p.status === st : p.status !== 'archived') &&
+      (!ld || (ld === 'none' ? !p.leaderId : String(p.leaderId) === ld)) && (!dp || String(p.department || '').split(', ').includes(dp)) &&
+      [p.name, p.phone, code(p), p.leader, p.department, p.location].some((v) => String(v || '').toLowerCase().includes(q)));
+  }
+  function render() {
+    const admin = ME.role === 'admin';
+    tableRows('body', filtered().map((p, i) => `<tr><td>${i + 1}</td><td><a href="member.html?id=${p.id}">${esc(p.name)}</a></td><td>${esc(code(p))}</td><td>${esc(p.phone) || '—'}</td>
+      <td>${esc(p.leader) || '—'} ${admin ? `<button class="btn tiny" onclick="changeLeader(${p.id})">${p.leader ? 'Change' : 'Assign'}</button>` : ''}</td>
+      <td>${esc(p.department) || '—'}</td><td>${birthday(p)}</td><td>${badge(p.type, p.type)}</td><td>${esc(p.status)}</td><td>${niceDate(p.lastAttendance)}</td>
+      <td>${admin && p.status !== 'archived' ? `<button class="btn tiny danger" onclick="archive(${p.id})">Archive</button>` : ''}</td></tr>`), 11, 'No members found');
+  }
+  const byId = (id) => people.find((p) => p.id === id);
+  function changeLeader(id) {
+    const p = byId(id);
+    modal('Change leader', `<p><strong>${esc(p.name)}</strong></p><p class="note">${p.leader ? 'Current leader: ' + esc(p.leader) : 'No leader yet'}</p><select class="field" id="cl">${leaderOptions(p.leaderId, 'Select a leader')}</select>`, 'Save', async () => {
+      if (!$('cl').value) throw new Error('Please choose a leader');
+      if (!confirm(`Change the leader for ${p.name}?`)) return false;
+      const r = await api(`/members/${id}/leader`, { leaderId: $('cl').value }, 'PUT'); load(); return r;
+    });
+  }
+  async function archive(id) {
+    if (!confirm(`Archive ${byId(id).name}?\n\nTheir record and attendance history are kept, and you can restore them from their profile.`)) return;
+    if (await save(() => api('/members/' + id, {}, 'DELETE'))) load();
+  }
+  function openAddLeader() {
+    modal('Add leader', `<p class="note">Adds a new leader to every Leader dropdown.</p><label>Leader's name *</label><input class="field" id="al" placeholder="e.g. Ps. Kwame Mensah">`, 'Add leader',
+      async () => { const r = await api('/leaders', { name: $('al').value }); load(); return r; });
+  }
+  // ---- Convert visitor to member ----
+  function openConvert() {
+    modal('Convert visitor to member', `<input class="field" id="cv-q" placeholder="Search visitors by name or phone..." oninput="listVisitors()"><div id="cv-list" style="margin-top:8px;max-height:50vh;overflow:auto"></div>`);
+    listVisitors();
+  }
+  function listVisitors() {
+    const q = $('cv-q').value.toLowerCase();
+    const list = people.filter((p) => p.type === 'visitor' && p.status !== 'archived' && (p.name.toLowerCase().includes(q) || String(p.phone || '').includes(q)));
+    $('cv-list').innerHTML = list.map((p) => `<button class="btn wide" style="text-align:left;margin-bottom:6px" onclick="review(${p.id})"><strong>${esc(p.name)}</strong><br><span class="sub">${esc(p.phone) || 'no phone'} · ${p.total} attendance(s)</span></button>`).join('') || '<p class="empty">No visitors found</p>';
+  }
+  function review(id) {
+    const p = byId(id);
+    modal('Review and confirm', `<dl><dt>Name</dt><dd>${esc(p.name)}</dd><dt>Visitor ID</dt><dd>${esc(p.visitorId)}</dd><dt>Phone</dt><dd>${esc(p.phone) || '—'}</dd><dt>Location</dt><dd>${esc(p.location) || '—'}</dd>
+      <dt>First visit</dt><dd>${niceDate(p.firstVisit)}</dd><dt>Attendances</dt><dd>${p.total}</dd><dt>Last attended</dt><dd>${niceDate(p.lastAttendance)}</dd></dl>
+      <label>Leader</label><select class="field" id="cv-leader">${leaderOptions(p.leaderId)}</select><label>Department (up to 3)</label>${deptChecks('')}`, 'Confirm conversion', async () => {
+      if (!confirm(`Make ${p.name} a member? A Member ID will be created.`)) return false;
+      const r = await api(`/api/people/${id}/convert`, { leaderId: $('cv-leader').value, departments: [...document.querySelectorAll('#f-depts input:checked')].map((c) => c.value) });
+      load(); return r;
+    });
+  }
+  function exportCSV() {
+    downloadCSV('all_members.csv', [['Name', 'ID', 'Phone', 'Leader', 'Department', 'Birthday', 'Location', 'Type', 'Status', 'Membership date', 'Total attended', 'Attendance %'],
+      ...filtered().map((p) => [p.name, code(p), p.phone, p.leader, p.department, birthday(p), p.location, p.type, p.status, p.membershipDate, p.total, p.percentage])]);
+  }
+  (async () => {
+    await page('All Members', ['admin', 'leader']);
+    if (ME.role !== 'admin') document.querySelectorAll('.admin').forEach((e) => e.remove());
+    await load();
+  })();
+</script>
+</body>
+</html>

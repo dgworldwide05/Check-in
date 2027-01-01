@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Analytics</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<div class="row" style="margin-bottom:1rem">From <input type="date" id="from" onchange="load()"> to <input type="date" id="to" onchange="load()"> <select id="service" onchange="load()"></select></div>
+<div class="stats">
+  <div class="stat"><div class="lbl">Attendance in period</div><div class="val" id="s-total">0</div></div>
+  <div class="stat blue"><div class="lbl">Visitors ever</div><div class="val" id="s-ever">0</div></div>
+  <div class="stat green"><div class="lbl">Converted to members</div><div class="val" id="s-conv">0</div></div>
+  <div class="stat amber"><div class="lbl">Conversion rate</div><div class="val" id="s-rate">0%</div></div>
+</div>
+<div class="grid2" id="charts"></div>
+<div class="card"><div class="card-top"><h2>Compare services</h2></div><div class="scroll"><table><thead><tr><th>Service</th><th>Times held</th><th>Total attendance</th><th>Average</th></tr></thead><tbody id="svc"></tbody></table></div></div>
+<div class="card"><div class="card-top"><h2>Compare two periods</h2></div>
+  <div class="row">A <input type="date" id="a1"><input type="date" id="a2"></div><div class="row" style="margin-top:8px">B <input type="date" id="b1"><input type="date" id="b2"><button class="btn primary" onclick="compare()">Compare</button></div>
+  <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Service</th><th>A total</th><th>A average</th><th>B total</th><th>B average</th><th>Change in average</th></tr></thead><tbody id="cmp"><tr><td colspan="6" class="empty">Choose two periods</td></tr></tbody></table></div></div>
+<script src="/vendor/chart.js"></script>
+<script src="common.js"></script>
+<script>
+  const CHARTS = [['weekly', 'Weekly attendance trend', 'line'], ['monthly', 'Monthly attendance trend', 'bar'], ['yearly', 'Yearly attendance trend', 'bar'], ['departments', 'Attendance by department', 'bar'],
+    ['leaders', 'Attendance by leader', 'bar'], ['visitorGrowth', 'Visitor growth (new per month)', 'line'], ['memberGrowth', 'Membership growth', 'line'], ['converted', 'Visitors converted per month', 'bar']];
+  const live = {};
+  function draw(id, type, labels, sets) {
+    live[id]?.destroy();
+    live[id] = new Chart($(id), { type, data: { labels, datasets: sets }, options: { responsive: true, maintainAspectRatio: false, animation: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 }, stacked: type === 'bar' }, x: { stacked: type === 'bar' } }, plugins: { legend: { display: sets.length > 1 } } } });
+  }
+  const set = (label, data, color) => ({ label, data, backgroundColor: color, borderColor: color, tension: .2 });
+  async function load() {
+    let d;
+    try { d = await api(`/api/analytics?from=${$('from').value}&to=${$('to').value}&service=${encodeURIComponent($('service').value)}`); } catch (e) { return toast(e.message, false); }
+    $('from').value = d.from; $('to').value = d.to;
+    $('service').innerHTML = options(d.serviceNames, $('service').value, 'All services');
+    $('s-total').textContent = d.total; $('s-ever').textContent = d.conversion.visitorsEver; $('s-conv').textContent = d.conversion.converted; $('s-rate').textContent = d.conversion.rate + '%';
+    for (const [id, , type] of CHARTS) {
+      if (d[id]) draw(id, type, d[id].map((x) => x.label), [set('Members', d[id].map((x) => x.members), '#111'), set('Visitors', d[id].map((x) => x.visitors), '#185FA5')]);
+    }
+    const months = d.growth.map((g) => g.label);
+    draw('visitorGrowth', 'line', months, [set('New visitors', d.growth.map((g) => g.newVisitors), '#185FA5')]);
+    draw('memberGrowth', 'line', months, [set('Members', d.growth.map((g) => g.members), '#5C1B32')]);
+    draw('converted', 'bar', months, [set('Converted', d.growth.map((g) => g.converted), '#155724')]);
+    tableRows('svc', d.services.map((s) => `<tr><td>${esc(s.label)}</td><td>${s.sessions}</td><td>${s.total}</td><td>${s.average}</td></tr>`), 4, 'No attendance in this period');
+  }
+  async function compare() {
+    if (![$('a1'), $('a2'), $('b1'), $('b2')].every((e) => e.value)) return toast('Choose all four dates', false);
+    try {
+      const [a, b] = await Promise.all([['a1', 'a2'], ['b1', 'b2']].map(([f, t]) => api(`/api/analytics?from=${$(f).value}&to=${$(t).value}`)));
+      const names = [...new Set([...a.services, ...b.services].map((s) => s.label))];
+      tableRows('cmp', names.map((n) => {
+        const x = a.services.find((s) => s.label === n) || { total: 0, average: 0 }, y = b.services.find((s) => s.label === n) || { total: 0, average: 0 };
+        const diff = Math.round((y.average - x.average) * 10) / 10;
+        return `<tr><td>${esc(n)}</td><td>${x.total}</td><td>${x.average}</td><td>${y.total}</td><td>${y.average}</td><td>${diff > 0 ? '+' : ''}${diff}</td></tr>`;
+      }), 6, 'No attendance in either period');
+    } catch (e) { toast(e.message, false); }
+  }
+  (async () => {
+    await page('Analytics', ['admin']);
+    $('charts').innerHTML = CHARTS.map(([id, title]) => `<div class="card" style="margin:0"><div class="card-top"><h2>${title}</h2></div><div class="chart"><canvas id="${id}"></canvas></div></div>`).join('');
+    $('charts').style.marginBottom = '1.5rem';
+    await load();
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Services</title>
+  <link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div id="header"></div>
+<div class="row" style="margin-bottom:1rem"><button class="btn primary" onclick="serviceForm()">+ New service / event</button><button class="btn" onclick="weekly()">+ Weekly service</button></div>
+<div class="card"><div class="card-top"><h2>Weekly services</h2></div><p class="note">These are created automatically on their day.</p><div class="scroll"><table><thead><tr><th>Name</th><th>Day</th><th>Time</th><th>Expected</th><th></th></tr></thead><tbody id="sch"></tbody></table></div></div>
+<div class="card"><div class="card-top"><h2>All services and events</h2></div>
+  <p class="note">"Expected" controls absence tracking: everyone, chosen departments, or optional (nobody is marked absent). A cancelled service does not count towards anything.</p>
+  <input class="search" id="search" placeholder="Search by name or date..." oninput="render()">
+  <div class="scroll"><table><thead><tr><th>Date</th><th>Name</th><th>Time</th><th>Expected</th><th>Attendance</th><th>Status</th><th></th></tr></thead><tbody id="body"></tbody></table></div></div>
+<script src="common.js"></script>
+<script>
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const EXPECT = { all: 'Everyone', departments: 'Departments', none: 'Optional' };
+  const EXAMPLES = ['Sunday Feast Service', 'Thursday In His Presence Service', 'Online Sunday / ReGo Podcast', 'Prayer Meeting', 'Conference', 'Special Program'];
+  let list = [];
+  const who = (s) => EXPECT[s.expected] + (s.expected === 'departments' ? ': ' + s.departments : '');
+  async function load() {
+    const [services, schedules] = await Promise.all([api('/api/services'), api('/api/schedules')]);
+    list = services;
+    tableRows('sch', schedules.map((s) => `<tr><td>${esc(s.name)}</td><td>${DAYS[s.weekday]}</td><td>${esc(s.start_time) || '—'}</td><td>${esc(who(s))}</td>
+      <td><button class="btn tiny" onclick="toggle(${s.id}, ${s.active ? 0 : 1})">${s.active ? 'Stop' : 'Resume'}</button></td></tr>`), 5, 'No weekly services');
+    render();
+  }
+  function render() {
+    const q = $('search').value.toLowerCase();
+    tableRows('body', list.filter((s) => (s.name + s.service_date).toLowerCase().includes(q)).slice(0, 200).map((s) => `<tr><td>${niceDate(s.service_date)}</td><td><strong>${esc(s.name)}</strong></td><td>${esc(s.start_time) || '—'}</td><td>${esc(who(s))}</td>
+      <td>${s.attendance}</td><td>${s.status === 'cancelled' ? badge('cancelled', 'Cancelled') : badge('resolved', 'Scheduled')}</td>
+      <td style="white-space:nowrap"><button class="btn tiny" onclick="serviceForm(${s.id})">Edit</button> <button class="btn tiny ${s.status === 'cancelled' ? '' : 'danger'}" onclick="cancel(${s.id})">${s.status === 'cancelled' ? 'Restore' : 'Cancel'}</button></td></tr>`), 7, 'No services yet');
+  }
+  const fields = (s) => `<label>Name *</label><input class="field" id="n" list="ex" value="${esc(s.name)}"><datalist id="ex">${EXAMPLES.map((e) => `<option value="${e}">`).join('')}</datalist>
+    <label>Start time</label><input class="field" type="time" id="t" value="${esc(s.start_time)}">
+    <label>Who is expected?</label><select class="field" id="e">${options(Object.entries(EXPECT), s.expected || 'none')}</select>
+    <label>Departments (only if "Departments")</label>${deptChecks(s.departments)}`;
+  const read = () => ({ name: $('n').value, startTime: $('t').value, expected: $('e').value, departments: [...document.querySelectorAll('#f-depts input:checked')].map((c) => c.value).filter((d) => d !== 'None') });
+  function serviceForm(id) {
+    const s = list.find((x) => x.id === id) || {};
+    modal(id ? 'Edit service' : 'New service / event', fields(s) + (id ? '' : `<label>Date *</label><input class="field" type="date" id="d" value="${today()}"><label>Repeat weekly for (weeks)</label><input class="field" type="number" id="r" value="1" min="1" max="52">`), 'Save',
+      async () => { const r = id ? await api('/api/services/' + id, read(), 'PUT') : await api('/api/services', { ...read(), date: $('d').value, repeatWeeks: $('r').value }); load(); return r; });
+  }
+  function weekly() {
+    modal('New weekly service', fields({ expected: 'all' }) + `<label>Day of the week</label><select class="field" id="w">${options(DAYS.map((d, i) => [i, d]), 0)}</select>`, 'Save',
+      async () => { const r = await api('/api/schedules', { ...read(), weekday: Number($('w').value) }); load(); return r; });
+  }
+  async function toggle(id, active) { await save(() => api('/api/schedules/' + id, { active }, 'PUT')); load(); }
+  async function cancel(id) {
+    const s = list.find((x) => x.id === id), status = s.status === 'cancelled' ? 'scheduled' : 'cancelled';
+    if (status === 'cancelled' && !confirm(`Cancel ${s.name} on ${niceDate(s.service_date)}?\nIts attendance will not count.`)) return;
+    if (await save(() => api('/api/services/' + id, { status }, 'PUT'))) load();
+  }
+  (async () => { await page('Services and events', ['admin']); await loadLists(); await load(); })();
+</script>
+</body>
+</html>
