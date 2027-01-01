@@ -331,10 +331,7 @@ app.get('/attendance', ANY, handle(async (req) => {
 }));
 app.get('/attendance/stats', ANY, handle(async (req) => {
   const date = U.isDate(req.query.date) ? req.query.date : today();
-  const day = await I.daySummary(req.user, date, int(req.query.serviceId));
-  // Attendance officers only get the day's three totals
-  if (req.user.role === 'officer') return { total: day.total, members: day.members, visitors: day.visitors };
-  return { ...day, overall: await overallTotals(req.user) };
+  return { ...(await I.daySummary(req.user, date, int(req.query.serviceId))), overall: await overallTotals(req.user) };
 }));
 // Corrections: administrators can remove (with a reason) or add attendance. Both are audited.
 app.post('/api/attendance/:id/void', ADMIN, handle(async (req) => {
